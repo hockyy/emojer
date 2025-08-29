@@ -5,13 +5,19 @@ Emojer is an always-on-top Windows application that monitors your typing and sug
 ## ✨ Features
 
 - **Real-time Monitoring**: Analyzes your typing as you write across any application
-- **Smart Suggestions**: Uses sentiment analysis and keyword matching to suggest relevant emojis
+- **Semantic Similarity Matching**: Uses word2vec embeddings to find emojis based on meaning, not just keywords
+- **Analysis Display**: Shows exactly what text is being analyzed and how
+- **Smart Spell Correction**: Lightweight spell checker fixes typos as you type (on space)
+- **Colored Emojis**: Full-color emoji display using Windows emoji fonts
+- **Windows Native Design**: Modern Windows-style interface with native controls
+- **Pure Semantic Matching**: Uses advanced word embeddings to understand meaning and context
 - **Always On Top**: Stays visible as a widget while you work
 - **Customizable Analysis**: Choose between analyzing the last N words or the last sentence
 - **Draggable Window**: Position the widget anywhere on your screen
 - **Minimizable Interface**: Shrink to a compact view when not needed
-- **Configurable Settings**: Adjust word count, suggestion count, theme, and more
-- **One-Click Copy**: Click any emoji to copy it to your clipboard
+- **Configurable Settings**: Adjust word count, suggestion count, and more
+- **Direct Emoji Typing**: Click any emoji to type it directly + copy to clipboard
+- **Clear Buffer (F11)**: Press F11 to clear typing history and start fresh
 - **Privacy-Focused**: All processing happens locally on your machine
 
 ## 🚀 Installation
@@ -32,7 +38,11 @@ Emojer is an always-on-top Windows application that monitors your typing and sug
    ```
    This will install all required Python packages and download the pretrained sentiment model.
    
-   **Note**: First-time setup will download the DistilBERT model (~250MB), which may take a few minutes depending on your internet connection.
+   **Note**: First-time setup will download:
+   - SentenceTransformer semantic model (~90MB)
+   - Spell checker dictionary
+   
+   Total: ~90MB. This should take 1-2 minutes depending on your internet connection.
 
 4. **Start the application**:
    ```batch
@@ -73,17 +83,35 @@ Access settings by clicking the ⚙️ button:
 
 ## 🧠 How It Works
 
-Emojer uses a multi-layered approach to suggest emojis:
+Emojer uses pure semantic similarity for intelligent emoji matching:
 
-1. **Keyword Matching**: Uses the comprehensive `emoji-en-US.json` database with 3000+ emojis and their associated keywords
-2. **Pretrained Sentiment Analysis**: Employs a DistilBERT model fine-tuned for sentiment analysis to understand emotional tone
-3. **Context Modifiers**: Recognizes intensifiers like "very", "really", "not" to adjust suggestions
-4. **Confidence Scoring**: Ranks suggestions based on keyword relevance and sentiment alignment
+1. **Semantic Vector Matching**: 
+   - Pre-computes embeddings for all emoji keywords using SentenceTransformer
+   - Converts your text into the same vector space
+   - Finds emojis with highest cosine similarity to your text meaning
+
+2. **Single AI Model**:
+   - **SentenceTransformer (all-MiniLM-L6-v2)**: Pure semantic similarity matching
+   - **Spell Checker**: Fast typo correction on space press
+
+3. **Pure Similarity Scoring**:
+   - 100% semantic similarity based on meaning
+   - Cosine similarity between text and emoji embeddings
+   - Fallback to keyword matching if needed
+
+4. **Real-time Analysis Display**:
+   - Shows raw typing buffer and processed text
+   - Displays similarity scores and analysis method used
+   - Confidence percentages for each emoji suggestion
+
+5. **Colored Emoji Rendering**: Windows Segoe UI Emoji font for full-color display
 
 The app combines:
-- **Large Emoji Database**: `emoji-en-US.json` with extensive keyword mappings
-- **State-of-the-art NLP**: Transformer-based sentiment analysis model
-- **Smart Scoring Algorithm**: Balances keyword matches with emotional context
+- **Word2Vec-style Semantic Matching**: Pure meaning-based understanding
+- **Mathematical Precision**: Direct cosine similarity scoring
+- **Complete Transparency**: See raw buffer + processed text + similarity scores
+- **Large Emoji Database**: 1900+ emojis with pre-computed embeddings
+- **Native Windows UI**: Modern interface with detailed analysis panels
 
 ## 🔒 Privacy
 
@@ -143,13 +171,17 @@ The app includes a wide variety of emojis:
 ## 📦 Dependencies
 
 - `pynput`: Keyboard monitoring
-- `transformers`: Pretrained NLP models (DistilBERT for sentiment analysis)
-- `torch`: Deep learning framework for running transformer models
+- `sentence-transformers`: Semantic similarity embeddings (all-MiniLM-L6-v2)
+- `transformers`: Required by sentence-transformers (but no direct usage)
+- `torch`: Deep learning framework for running the semantic similarity model
+- `scikit-learn`: Cosine similarity calculations
 - `scipy`: Scientific computing utilities
 - `numpy`: Numerical operations
 - `pillow`: Image handling
 - `pyperclip`: Clipboard operations
-- `tkinter`: GUI framework (included with Python)
+- `pyspellchecker`: Fast spell checking dictionary
+- `emoji`: Emoji utilities
+- `tkinter`: GUI framework with Windows native styling (included with Python)
 
 ## 🎯 Tips for Best Results
 

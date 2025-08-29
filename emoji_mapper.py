@@ -1,68 +1,24 @@
 """
-Emoji mapping system with pretrained sentiment analysis model and keyword matching
+Emoji mapping system with semantic similarity using sentence embeddings
 """
 
 import json
-import re
 import os
 from typing import List, Dict, Tuple
 import numpy as np
-from transformers import pipeline
-import torch
+from sentence_transformers import SentenceTransformer
+from sklearn.metrics.pairwise import cosine_similarity
 
 class EmojiMapper:
     def __init__(self):
         # Load emoji database from JSON file
         self.load_emoji_database()
         
-        # Initialize sentiment analysis model
-        self.setup_sentiment_model()
+        # Initialize similarity model
+        self.setup_similarity_model()
         
-        # Sentiment modifiers for contextual words
-        self.sentiment_modifiers = {
-            "very": 1.5, "really": 1.3, "super": 1.4, "extremely": 1.6,
-            "totally": 1.3, "absolutely": 1.5, "not": -2.0, "never": -1.8,
-            "barely": 0.3, "hardly": 0.4, "somewhat": 0.7, "quite": 1.2,
-            "little": 0.5, "bit": 0.6, "kinda": 0.8, "sorta": 0.8,
-            "so": 1.3, "too": 1.3
-        }
-        
-        # Emoji sentiment mappings (for common emojis)
-        self.emoji_sentiments = {
-            # Very positive
-            "😍": 0.95, "🥰": 0.9, "😘": 0.85, "🤩": 0.9, "😊": 0.8,
-            "😄": 0.85, "😃": 0.8, "😀": 0.75, "🥳": 0.95, "🎉": 0.9,
-            "❤️": 0.9, "💕": 0.85, "💖": 0.9, "✨": 0.7, "🌟": 0.75,
-            "🎊": 0.85, "🎈": 0.7, "🌈": 0.75, "☀️": 0.7, "🌞": 0.7,
-            
-            # Positive
-            "😎": 0.65, "🤗": 0.7, "😇": 0.65, "🙂": 0.5, "🤝": 0.6,
-            "👍": 0.6, "👏": 0.7, "💪": 0.65, "✅": 0.6, "🎯": 0.6,
-            "🚀": 0.65, "💡": 0.5, "🏆": 0.8, "🥇": 0.85, "⭐": 0.7,
-            "🔥": 0.6, "💯": 0.75, "🙌": 0.7, "✊": 0.5, "👊": 0.4,
-            
-            # Neutral  
-            "😐": 0, "😶": 0, "🤔": 0.05, "🧐": 0.05, "😏": 0.1,
-            "🙄": -0.1, "😑": -0.05, "😴": 0, "🤷": 0, "💤": 0,
-            "📚": 0, "💻": 0, "📱": 0, "⌚": 0, "🎮": 0.2,
-            "🎵": 0.1, "🎶": 0.1, "📷": 0, "🎬": 0.1, "🎭": 0.1,
-            
-            # Negative
-            "😢": -0.6, "😭": -0.8, "😔": -0.5, "😞": -0.55, "😟": -0.5,
-            "😕": -0.4, "☹️": -0.5, "😣": -0.6, "😖": -0.65, "😫": -0.5,
-            "😩": -0.5, "🥺": -0.3, "😤": -0.4, "😠": -0.7, "😡": -0.8,
-            "🤬": -0.9, "💔": -0.85, "💀": -0.7, "☠️": -0.75, "⚠️": -0.3,
-            
-            # Very negative
-            "🤮": -0.9, "🤢": -0.8, "😱": -0.7, "😨": -0.65, "😰": -0.6,
-            "😥": -0.55, "🆘": -0.8, "❌": -0.5, "🚫": -0.5, "⛔": -0.6,
-            
-            # Fun/Playful
-            "😂": 0.75, "🤣": 0.8, "😜": 0.5, "😝": 0.45, "🤪": 0.5,
-            "😋": 0.55, "🤤": 0.4, "🙃": 0.3, "🤭": 0.4, "🤫": 0.2,
-            "🤥": -0.3, "🤡": 0.3, "👻": 0.2, "👽": 0.2, "🤖": 0.1,
-            "🦄": 0.5, "🦋": 0.5, "🌺": 0.5, "🌸": 0.5, "🌷": 0.5
-        }
+        # Pre-compute emoji embeddings
+        self.compute_emoji_embeddings()
         
     def load_emoji_database(self):
         """Load emoji database from JSON file"""
@@ -81,146 +37,110 @@ class EmojiMapper:
             print(f"Error loading emoji database: {e}")
             self.emoji_db = {}
     
-    def setup_sentiment_model(self):
-        """Initialize the pretrained sentiment analysis model"""
+    def setup_similarity_model(self):
+        """Initialize sentence transformer for semantic similarity"""
         try:
-            # Use a lightweight model for sentiment analysis
-            model_name = "distilbert-base-uncased-finetuned-sst-2-english"
+            # Use a lightweight but effective model
+            model_name = "all-MiniLM-L6-v2"
             
-            # Check if CUDA is available for faster inference
-            device = 0 if torch.cuda.is_available() else -1
-            
-            # Create sentiment analysis pipeline
-            self.sentiment_analyzer = pipeline(
-                "sentiment-analysis",
-                model=model_name,
-                device=device,
-                max_length=512,
-                truncation=True
-            )
-            
-            print(f"Loaded sentiment model: {model_name}")
+            self.similarity_model = SentenceTransformer(model_name)
+            print(f"Loaded similarity model: {model_name}")
             
         except Exception as e:
-            print(f"Error loading sentiment model: {e}")
-            print("Falling back to keyword-only matching")
-            self.sentiment_analyzer = None
+            print(f"Error loading similarity model: {e}")
+            print("Semantic matching will be disabled")
+            self.similarity_model = None
     
-    def get_text_sentiment(self, text: str) -> Tuple[str, float]:
-        """
-        Get sentiment of text using pretrained model
-        Returns: (label, score) where label is 'POSITIVE' or 'NEGATIVE' and score is confidence
-        """
-        if not self.sentiment_analyzer or not text.strip():
-            return ("NEUTRAL", 0.5)
-        
-        try:
-            # Get sentiment prediction
-            result = self.sentiment_analyzer(text[:512])[0]  # Limit text length
-            label = result['label']
-            score = result['score']
-            
-            # Convert to normalized sentiment score (-1 to 1)
-            if label == 'POSITIVE':
-                sentiment_score = score  # 0 to 1
-            else:  # NEGATIVE
-                sentiment_score = -score  # -1 to 0
-            
-            return (label, sentiment_score)
-            
-        except Exception as e:
-            print(f"Error in sentiment analysis: {e}")
-            return ("NEUTRAL", 0.0)
+
     
-    def calculate_keyword_relevance(self, text: str, keywords: List[str]) -> float:
-        """Calculate how relevant keywords are to the text"""
-        text_lower = text.lower()
-        words = text_lower.split()
-        score = 0.0
+    def compute_emoji_embeddings(self):
+        """Pre-compute embeddings for all emoji keywords"""
+        if not self.similarity_model:
+            return
         
-        for keyword in keywords:
-            keyword_lower = keyword.lower()
-            
-            # Skip emoticon-style keywords for now
-            if keyword_lower.startswith(':') or keyword_lower.endswith(':'):
-                continue
-                
-            # Check for exact word match (highest score)
-            if keyword_lower in words:
-                score += 3.0
-            # Check for substring match (medium score)
-            elif keyword_lower in text_lower:
-                score += 1.5
-            # Check for partial match (lowest score)
-            elif any(keyword_lower in word or word in keyword_lower for word in words if len(word) > 2):
-                score += 0.5
+        print("Computing emoji embeddings...")
+        self.emoji_embeddings = {}
         
-        return score
-    
-    def apply_modifiers(self, text: str, base_score: float) -> float:
-        """Apply sentiment modifiers based on context words"""
-        text_lower = text.lower()
-        modified_score = base_score
-        
-        for modifier, multiplier in self.sentiment_modifiers.items():
-            if modifier in text_lower:
-                if multiplier < 0:
-                    # Negative modifiers (like "not") reverse sentiment
-                    modified_score *= multiplier
-                else:
-                    # Positive modifiers amplify sentiment
-                    modified_score *= multiplier
-        
-        # Clamp to reasonable range
-        return max(-2.0, min(2.0, modified_score))
-    
-    def analyze_text(self, text: str, num_suggestions: int = 5) -> List[Tuple[str, float]]:
-        """Analyze text and return emoji suggestions with confidence scores"""
-        if not text or not self.emoji_db:
-            return []
-        
-        # Get sentiment from pretrained model
-        sentiment_label, sentiment_score = self.get_text_sentiment(text)
-        
-        # Apply modifiers to sentiment
-        adjusted_sentiment = self.apply_modifiers(text, sentiment_score)
-        
-        emoji_scores = {}
-        
-        # Score each emoji based on keywords and sentiment
         for emoji, keywords in self.emoji_db.items():
             if not keywords:
                 continue
+            
+            # Combine keywords into a single text for embedding
+            # Filter out emoticon-style keywords and join meaningful ones
+            meaningful_keywords = [
+                kw for kw in keywords 
+                if not kw.startswith(':') and not kw.endswith(':') 
+                and len(kw) > 1 and kw.replace('_', ' ').isalpha()
+            ]
+            
+            if meaningful_keywords:
+                # Create a descriptive text from keywords
+                combined_text = ' '.join(meaningful_keywords[:10])  # Limit to first 10 keywords
+                combined_text = combined_text.replace('_', ' ')  # Replace underscores with spaces
                 
-            # Calculate keyword relevance
-            keyword_score = self.calculate_keyword_relevance(text, keywords)
-            
-            # Get emoji's inherent sentiment (if known)
-            emoji_sentiment = self.emoji_sentiments.get(emoji, 0.0)
-            
-            # Calculate sentiment alignment
-            sentiment_alignment = 0.0
-            if emoji_sentiment != 0 and adjusted_sentiment != 0:
-                # Both have sentiment - check if they align
-                if (emoji_sentiment > 0 and adjusted_sentiment > 0) or \
-                   (emoji_sentiment < 0 and adjusted_sentiment < 0):
-                    # Same direction - positive alignment
-                    sentiment_alignment = abs(emoji_sentiment * adjusted_sentiment) * 2
-                else:
-                    # Opposite direction - negative alignment
-                    sentiment_alignment = -abs(emoji_sentiment * adjusted_sentiment)
-            
-            # Combine scores with weights
-            total_score = (keyword_score * 1.0) + (sentiment_alignment * 0.8)
-            
-            # Boost score for strong keyword matches
-            if keyword_score > 5:
-                total_score *= 1.5
-            
-            if total_score > 0:
-                emoji_scores[emoji] = total_score
+                try:
+                    # Generate embedding
+                    embedding = self.similarity_model.encode(combined_text, convert_to_tensor=False)
+                    self.emoji_embeddings[emoji] = embedding
+                except Exception as e:
+                    print(f"Error computing embedding for {emoji}: {e}")
         
-        # Sort by score and get top suggestions
+        print(f"Computed embeddings for {len(self.emoji_embeddings)} emojis")
+    
+
+    
+    def analyze_text(self, text: str, num_suggestions: int = 5) -> Tuple[List[Tuple[str, float]], str]:
+        """
+        Analyze text and return emoji suggestions with confidence scores based purely on semantic similarity
+        Returns: (suggestions, analysis_info)
+        """
+        if not text or not self.emoji_db:
+            return [], "No text to analyze"
+        
+        # Clean the text
+        clean_text = text.strip()
+        
+        # Prepare analysis info
+        analysis_info = f"Text: '{clean_text}' | Method: "
+        
+        emoji_scores = {}
+        
+        # Use semantic similarity if model is available
+        if self.similarity_model and self.emoji_embeddings:
+            try:
+                # Get embedding for input text
+                text_embedding = self.similarity_model.encode(clean_text, convert_to_tensor=False)
+                text_embedding = text_embedding.reshape(1, -1)
+                
+                # Calculate similarities with all emoji embeddings
+                for emoji, emoji_embedding in self.emoji_embeddings.items():
+                    emoji_embedding = emoji_embedding.reshape(1, -1)
+                    
+                    # Calculate cosine similarity (pure semantic matching)
+                    similarity = cosine_similarity(text_embedding, emoji_embedding)[0][0]
+                    
+                    # Use similarity directly as score
+                    if similarity > 0.1:  # Threshold to filter out very low matches
+                        emoji_scores[emoji] = similarity
+                
+                analysis_info += "Semantic similarity"
+                        
+            except Exception as e:
+                print(f"Error in semantic analysis: {e}")
+                analysis_info += f"Semantic similarity (Error: {str(e)[:30]})"
+        
+        # Fallback to keyword matching if semantic fails or no results
+        if not emoji_scores:
+            analysis_info += "Keyword matching (fallback)"
+            for emoji, keywords in self.emoji_db.items():
+                if not keywords:
+                    continue
+                    
+                score = self.calculate_keyword_relevance(clean_text.lower(), keywords)
+                if score > 0:
+                    emoji_scores[emoji] = score / 10.0  # Normalize keyword scores
+        
+        # Sort by score and return top suggestions
         sorted_emojis = sorted(emoji_scores.items(), key=lambda x: x[1], reverse=True)
         
         # Normalize scores to confidence values (0-1)
@@ -232,7 +152,34 @@ class EmojiMapper:
                     for emoji, score in sorted_emojis
                 ]
         
-        return sorted_emojis[:num_suggestions]
+        # Add similarity score info to analysis
+        if sorted_emojis:
+            top_score = sorted_emojis[0][1]
+            analysis_info += f" | Top match: {top_score:.3f} similarity"
+        
+        return sorted_emojis[:num_suggestions], analysis_info
+    
+    def calculate_keyword_relevance(self, text: str, keywords: List[str]) -> float:
+        """Fallback keyword matching method"""
+        words = text.split()
+        score = 0.0
+        
+        for keyword in keywords:
+            keyword_lower = keyword.lower()
+            
+            # Skip emoticon-style keywords
+            if keyword_lower.startswith(':') or keyword_lower.endswith(':'):
+                continue
+                
+            # Check for matches
+            if keyword_lower in words:
+                score += 2.0
+            elif keyword_lower in text:
+                score += 1.0
+            elif any(keyword_lower in word or word in keyword_lower for word in words if len(word) > 2):
+                score += 0.5
+        
+        return score
     
     def get_emoji_info(self, emoji: str) -> List[str]:
         """Get keywords/info about a specific emoji"""
